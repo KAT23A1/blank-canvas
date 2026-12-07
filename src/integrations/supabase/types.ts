@@ -32,6 +32,7 @@ export type Database = {
           sort_order: number
           when_text: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           blocked_by?: string | null
@@ -83,6 +84,7 @@ export type Database = {
           raw_text: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -105,6 +107,7 @@ export type Database = {
           sent_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           item_id: string
@@ -145,6 +148,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -186,6 +190,7 @@ export type Database = {
           source: string
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           detail?: Json | null
@@ -215,6 +220,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           period_start?: string | null
@@ -246,6 +252,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           ls_customer_id?: string | null
@@ -274,7 +281,7 @@ export type Database = {
       }
     }
     Functions: {
-      consume_unmess: { Args: never; Returns: Json }
+      consume_unmess: { Args: Record<PropertyKey, never>; Returns: Json }
     }
     Enums: {
       [_ in never]: never
