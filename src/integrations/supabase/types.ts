@@ -18,14 +18,17 @@ export type Database = {
         Row: {
           action: string
           blocked_by: string | null
+          carried_over_days: number
           created_at: string
           done: boolean
           effort: string
           id: string
           item_type: string
+          last_counted_on: string
           note: string | null
           nudge: string | null
           occurrence_count: number
+          parent_item_id: string | null
           plan_id: string
           priority: string
           recurring: boolean
@@ -36,14 +39,17 @@ export type Database = {
         Insert: {
           action: string
           blocked_by?: string | null
+          carried_over_days?: number
           created_at?: string
           done?: boolean
           effort?: string
           id?: string
           item_type?: string
+          last_counted_on?: string
           note?: string | null
           nudge?: string | null
           occurrence_count?: number
+          parent_item_id?: string | null
           plan_id: string
           priority: string
           recurring?: boolean
@@ -53,14 +59,17 @@ export type Database = {
         Update: {
           action?: string
           blocked_by?: string | null
+          carried_over_days?: number
           created_at?: string
           done?: boolean
           effort?: string
           id?: string
           item_type?: string
+          last_counted_on?: string
           note?: string | null
           nudge?: string | null
           occurrence_count?: number
+          parent_item_id?: string | null
           plan_id?: string
           priority?: string
           recurring?: boolean
@@ -68,6 +77,13 @@ export type Database = {
           when_text?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "plan_items_parent_item_id_fkey"
+            columns: ["parent_item_id"]
+            isOneToOne: false
+            referencedRelation: "plan_items"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "plan_items_plan_id_fkey"
             columns: ["plan_id"]
