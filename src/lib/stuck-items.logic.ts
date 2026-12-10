@@ -26,6 +26,13 @@ export function updateCarryOverDays(
   };
 }
 
+export function resetCarryOverDays(todayUtc: string): {
+  carriedOverDays: number;
+  lastCountedOn: string;
+} {
+  return { carriedOverDays: 0, lastCountedOn: todayUtc };
+}
+
 export function isStuckItem(carriedOverDays: number): boolean {
   return carriedOverDays >= 3;
 }

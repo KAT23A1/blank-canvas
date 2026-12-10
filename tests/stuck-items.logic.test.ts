@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   isStuckItem,
+  resetCarryOverDays,
   selectFocusItem,
   updateCarryOverDays,
 } from "../src/lib/stuck-items.logic";
@@ -19,6 +20,13 @@ describe("carried-over items", () => {
     expect(updateCarryOverDays(3, "2026-12-08", "2026-12-08")).toEqual({
       carriedOverDays: 3,
       lastCountedOn: "2026-12-08",
+    });
+  });
+
+  it("starts a fresh carry-over count after an item is marked done or reopened", () => {
+    expect(resetCarryOverDays("2026-12-10")).toEqual({
+      carriedOverDays: 0,
+      lastCountedOn: "2026-12-10",
     });
   });
 });
