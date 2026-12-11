@@ -2,12 +2,14 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
+import { Check } from "lucide-react";
 import {
   getPlan,
   togglePlanItem,
   deletePlanItem,
 } from "@/lib/plans.functions";
 import { CompletionCelebration } from "@/components/completion-celebration";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_authenticated/plans/$planId")({
   staticData: { sitemap: false },
@@ -124,6 +126,11 @@ function PlanDetail() {
                       if (open.length === 1) setCelebrating(true);
                     })
                   }
+                  onToggleChild={(childId, done) =>
+                    withPending(childId, () =>
+                      toggleFn({ data: { itemId: childId, done } }),
+                    )
+                  }
                   onDelete={() =>
                     withPending(item.id, () =>
                       deleteFn({ data: { itemId: item.id } }),
@@ -170,6 +177,11 @@ function PlanDetail() {
                           toggleFn({ data: { itemId: item.id, done: false } }),
                         )
                       }
+                      onToggleChild={(childId, childDone) =>
+                        withPending(childId, () =>
+                          toggleFn({ data: { itemId: childId, done: childDone } }),
+                        )
+                      }
                       onDelete={() =>
                         withPending(item.id, () =>
                           deleteFn({ data: { itemId: item.id } }),
@@ -205,6 +217,7 @@ function ItemRow({
   item,
   pending,
   onToggle,
+  onToggleChild,
   onDelete,
 }: {
   item: {
@@ -218,10 +231,12 @@ function ItemRow({
     type?: "task" | "decision" | "blocked" | "unclear" | undefined;
     nudge?: string | undefined;
     recurring?: boolean | undefined;
+    children: Array<{ id: string; action: string; done: boolean }>;
     done: boolean;
   };
   pending: boolean;
   onToggle: () => void;
+  onToggleChild: (childId: string, done: boolean) => void;
   onDelete: () => void;
 }) {
   const blockedStep = item.type === "blocked" && item.nudge ? item.nudge : null;
@@ -279,6 +294,28 @@ function ItemRow({
         )}
         {item.note && !item.done && (
           <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.note}</p>
+        )}
+        {item.children.length > 0 && (
+          <ul className="mt-3 space-y-1.5 border-t border-border pt-3">
+            {item.children.map((child) => (
+              <li key={child.id} className="flex items-start gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="mt-0.5 h-6 w-6 shrink-0 rounded-full p-0"
+                  aria-label={child.done ? `Mark ${child.action} as not done` : `Mark ${child.action} as done`}
+                  aria-pressed={child.done}
+                  onClick={() => onToggleChild(child.id, !child.done)}
+                >
+                  {child.done ? <Check className="h-3.5 w-3.5" /> : <span className="h-3.5 w-3.5 rounded-full border border-muted-foreground/50" />}
+                </Button>
+                <span className={`text-sm leading-relaxed ${child.done ? "text-muted-foreground line-through" : "text-foreground"}`}>
+                  {child.action}
+                </span>
+              </li>
+            ))}
+          </ul>
         )}
         <div className="mt-1.5 flex items-center gap-2">
           <span

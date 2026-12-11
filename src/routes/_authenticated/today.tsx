@@ -2,13 +2,26 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { ArrowLeft, Check, LoaderCircle } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
-import { listActionItems, togglePlanItem } from "@/lib/plans.functions";
+import { deletePlanItem, listActionItems, togglePlanItem } from "@/lib/plans.functions";
+import { generateStuckSteps } from "@/lib/stuck-items.functions";
+import { isStuckItem, selectFocusItem } from "@/lib/stuck-items.logic";
 import { classifyWhen, type Urgency } from "@/lib/dates";
 import { taskMetaLine } from "@/components/task-meta";
 import { Logo } from "@/components/logo";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 
 type ActionItem = Awaited<ReturnType<typeof listActionItems>>[number];
+type ChildItem = ActionItem["children"][number];
 
 const todayQueryOptions = {
   queryKey: ["today-items"],
@@ -67,7 +80,7 @@ const priorityRank = { high: 0, medium: 1, low: 2 } as const;
 const urgencyOrder: Record<Urgency, number> = { overdue: 0, today: 1, upcoming: 2, someday: 3 };
 
 function splitItems(items: ActionItem[]) {
-  const open = items.filter((i) => !i.done);
+  const open = items.filter((item) => !item.done);
   const today: ActionItem[] = [];
   const later: ActionItem[] = [];
   for (const item of open) {
@@ -84,18 +97,16 @@ function splitItems(items: ActionItem[]) {
   return { today: sort(today), later: sort(later) };
 }
 
-// The single most useful next step: prefer a quick task that unblocks something,
-// otherwise a quick task that already needs attention. Otherwise say nothing.
 function nextStepSentence(items: ActionItem[]): string | null {
-  const open = items.filter((i) => !i.done);
-  const quick = open.filter((i) => i.effort === "quick");
+  const open = items.filter((item) => !item.done);
+  const quick = open.filter((item) => item.effort === "quick");
 
   const unblockers = quick
     .map((item) => ({
       item,
-      dependent: open.find((o) => o.id !== item.id && o.blockedBy && o.blockedBy === item.action),
+      dependent: open.find((other) => other.id !== item.id && other.blockedBy && other.blockedBy === item.action),
     }))
-    .filter((c) => c.dependent)
+    .filter((candidate) => candidate.dependent)
     .sort((a, b) => priorityRank[a.item.priority] - priorityRank[b.item.priority]);
 
   const best = unblockers[0];
@@ -104,8 +115,8 @@ function nextStepSentence(items: ActionItem[]): string | null {
   }
 
   const urgentQuick = quick
-    .filter((i) => {
-      const { urgency } = classifyWhen(i.when);
+    .filter((item) => {
+      const { urgency } = classifyWhen(item.when);
       return urgency === "overdue" || urgency === "today";
     })
     .sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority])[0];
@@ -122,13 +133,25 @@ function TodayPage() {
   const queryClient = useQueryClient();
   const toggle = useServerFn(togglePlanItem);
   const { data: items = [] } = useQuery(todayQueryOptions);
+  const [focusMode, setFocusMode] = useState(false);
 
   const { today, later } = splitItems(items);
   const nextStep = nextStepSentence(items);
+  const focusItem = selectFocusItem(
+    items.filter((item) => !item.done && item.type !== "unclear"),
+    (item) => classifyWhen(item.when).urgency,
+  );
+
+  const refreshItems = () => queryClient.invalidateQueries({ queryKey: ["today-items"] });
 
   const handleToggle = async (item: ActionItem) => {
     await toggle({ data: { itemId: item.id, done: true } });
-    queryClient.invalidateQueries({ queryKey: ["today-items"] });
+    await refreshItems();
+  };
+
+  const handleToggleChild = async (itemId: string, done: boolean) => {
+    await toggle({ data: { itemId, done } });
+    await refreshItems();
   };
 
   const handleSignOut = async () => {
@@ -138,58 +161,121 @@ function TodayPage() {
     navigate({ to: "/", replace: true });
   };
 
+  const completeFocusItem = async () => {
+    if (!focusItem) return;
+    setFocusMode(false);
+    await handleToggle(focusItem);
+  };
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col px-6 pb-16 sm:px-8">
       <header className="flex items-center justify-between py-5">
         <Link to="/" className="rounded-xl transition-transform">
           <Logo bounce className="h-16 sm:h-20" />
         </Link>
-        <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            New unmess
-          </Link>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="glow rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-          >
-            Log out
-          </button>
-        </div>
+        {focusMode ? (
+          <Button type="button" variant="ghost" onClick={() => setFocusMode(false)}>
+            <ArrowLeft aria-hidden="true" />
+            Back to Today
+          </Button>
+        ) : (
+          <div className="flex items-center gap-2 sm:gap-3">
+            <Link
+              to="/"
+              className="rounded-full px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              New unmess
+            </Link>
+            <Button
+              type="button"
+              variant="ghost"
+              className="glow text-muted-foreground"
+              onClick={handleSignOut}
+            >
+              Log out
+            </Button>
+          </div>
+        )}
       </header>
 
-      {nextStep && (
-        <p className="mb-8 mt-2 text-sm leading-relaxed text-muted-foreground">{nextStep}</p>
-      )}
-
-      {items.length === 0 ? (
-        <div className="mt-6 rounded-2xl border border-dashed border-border p-8 text-center">
-          <p className="text-base text-foreground">Nothing needs your attention right now.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Put everything on your mind here. UNMESS will sort it out.
-          </p>
-          <Link
-            to="/"
-            className="glow mt-5 inline-flex items-center justify-center rounded-xl bg-primary px-6 py-3 text-base font-semibold text-primary-foreground shadow-sm transition-all hover:bg-primary/90"
-          >
-            Start typing
-          </Link>
-        </div>
-      ) : (
-        <div className="space-y-12">
-          <Section
-            title="Today"
-            items={today}
-            onToggle={handleToggle}
-            emptyText="Nothing needs your attention right now."
-          />
-          {later.length > 0 && (
-            <Section title="Later" items={later} onToggle={handleToggle} emptyText="" />
+      {focusMode && focusItem ? (
+        <section
+          aria-label="One thing now"
+          className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center py-10"
+        >
+          <p className="text-sm font-semibold text-primary">One thing now</p>
+          <h1 className="mt-3 text-3xl font-semibold leading-tight text-foreground sm:text-4xl">
+            {focusItem.action}
+          </h1>
+          <p className="mt-3 text-sm text-muted-foreground">{taskMetaLine(focusItem)}</p>
+          {focusItem.note && (
+            <p className="mt-5 max-w-prose text-sm leading-relaxed text-muted-foreground">
+              {focusItem.note}
+            </p>
           )}
-        </div>
+          {focusItem.blockedBy && (
+            <p className="mt-3 text-sm text-muted-foreground">Blocked by: {focusItem.blockedBy}</p>
+          )}
+          <SubItems
+            children={focusItem.children}
+            onToggleChild={(id, done) => void handleToggleChild(id, done)}
+          />
+          <Button type="button" size="lg" className="glow mt-8 w-full sm:w-fit" onClick={completeFocusItem}>
+            <Check aria-hidden="true" />
+            Done
+          </Button>
+        </section>
+      ) : (
+        <>
+          {focusItem && (
+            <Button
+              type="button"
+              size="lg"
+              className="glow mb-7 mt-1 w-full justify-center sm:w-fit"
+              onClick={() => setFocusMode(true)}
+            >
+              Do this one thing now
+            </Button>
+          )}
+
+          {nextStep && (
+            <p className="mb-8 mt-2 text-sm leading-relaxed text-muted-foreground">{nextStep}</p>
+          )}
+
+          {items.length === 0 ? (
+            <div className="mt-6 rounded-2xl border border-dashed border-border p-8 text-center">
+              <p className="text-base text-foreground">Nothing needs your attention right now.</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Put everything on your mind here. UNMESS will sort it out.
+              </p>
+              <Link
+                to="/"
+                className="glow mt-5 inline-flex items-center justify-center rounded-xl bg-primary px-6 py-3 text-base font-semibold text-primary-foreground shadow-sm transition-all hover:bg-primary/90"
+              >
+                Start typing
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-12">
+              <Section
+                title="Today"
+                items={today}
+                onToggle={handleToggle}
+                onToggleChild={handleToggleChild}
+                emptyText="Nothing needs your attention right now."
+              />
+              {later.length > 0 && (
+                <Section
+                  title="Later"
+                  items={later}
+                  onToggle={handleToggle}
+                  onToggleChild={handleToggleChild}
+                  emptyText=""
+                />
+              )}
+            </div>
+          )}
+        </>
       )}
     </main>
   );
@@ -199,11 +285,13 @@ function Section({
   title,
   items,
   onToggle,
+  onToggleChild,
   emptyText,
 }: {
   title: string;
   items: ActionItem[];
   onToggle: (item: ActionItem) => void;
+  onToggleChild: (itemId: string, done: boolean) => void;
   emptyText: string;
 }) {
   return (
@@ -220,7 +308,8 @@ function Section({
               key={item.id}
               item={item}
               primary={title === "Today" && index === 0}
-              onToggle={() => onToggle(item)}
+              onToggle={() => void onToggle(item)}
+              onToggleChild={onToggleChild}
             />
           ))}
         </div>
@@ -233,43 +322,54 @@ function TaskCard({
   item,
   primary,
   onToggle,
+  onToggleChild,
 }: {
   item: ActionItem;
   primary: boolean;
   onToggle: () => void;
+  onToggleChild: (itemId: string, done: boolean) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const hasDetail = Boolean(item.note || item.blockedBy);
 
   return (
-    <div
+    <article
       className={`rounded-2xl border bg-card p-4 shadow-sm transition-colors sm:p-5 ${
         primary ? "border-border" : "border-border/60"
       }`}
     >
       <div className="flex items-start gap-3">
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon"
           onClick={onToggle}
           aria-label={`Mark "${item.action}" as done`}
-          className="glow mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-muted-foreground/40 text-transparent transition-colors hover:border-primary hover:bg-primary/10 focus:outline-none focus:ring-2 focus:ring-ring"
+          aria-pressed={false}
+          className="glow mt-0.5 h-6 w-6 shrink-0 rounded-full p-0 text-transparent hover:text-primary"
         >
-          ✓
-        </button>
-        <button
-          type="button"
-          onClick={() => hasDetail && setExpanded((v) => !v)}
-          aria-expanded={hasDetail ? expanded : undefined}
-          className="min-w-0 flex-1 text-left focus:outline-none"
-        >
-          <p
-            className={`leading-relaxed text-foreground ${
-              primary ? "text-lg font-medium" : "text-base"
-            }`}
-          >
-            {item.action}
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">{taskMetaLine(item)}</p>
+          <Check aria-hidden="true" className="h-3.5 w-3.5" />
+        </Button>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+            <button
+              type="button"
+              onClick={() => hasDetail && setExpanded((value) => !value)}
+              aria-expanded={hasDetail ? expanded : undefined}
+              disabled={!hasDetail}
+              className="min-w-0 flex-1 text-left focus:outline-none disabled:cursor-default"
+            >
+              <p
+                className={`leading-relaxed text-foreground ${
+                  primary ? "text-lg font-medium" : "text-base"
+                }`}
+              >
+                {item.action}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">{taskMetaLine(item)}</p>
+            </button>
+            {isStuckItem(item.carriedOverDays) && <StuckActions item={item} />}
+          </div>
           {expanded && (
             <div className="mt-3 space-y-1.5 border-t border-border pt-3">
               {item.note && (
@@ -280,8 +380,145 @@ function TaskCard({
               )}
             </div>
           )}
-        </button>
+        </div>
       </div>
+      <SubItems children={item.children} onToggleChild={onToggleChild} />
+    </article>
+  );
+}
+
+function SubItems({
+  children,
+  onToggleChild,
+}: {
+  children: ChildItem[];
+  onToggleChild: (itemId: string, done: boolean) => void;
+}) {
+  if (children.length === 0) return null;
+
+  return (
+    <div className="ml-9 mt-4 border-t border-border pt-3">
+      <p className="mb-2 text-xs font-medium text-muted-foreground">Small steps</p>
+      <ul className="space-y-1.5">
+        {children.map((child) => (
+          <li key={child.id} className="flex items-start gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="mt-0.5 h-6 w-6 shrink-0 rounded-full p-0"
+              aria-label={child.done ? `Mark ${child.action} as not done` : `Mark ${child.action} as done`}
+              aria-pressed={child.done}
+              onClick={() => onToggleChild(child.id, !child.done)}
+            >
+              {child.done ? (
+                <Check aria-hidden="true" className="h-3.5 w-3.5" />
+              ) : (
+                <span aria-hidden="true" className="h-3.5 w-3.5 rounded-full border border-muted-foreground/50" />
+              )}
+            </Button>
+            <span
+              className={`text-sm leading-relaxed ${
+                child.done ? "text-muted-foreground line-through" : "text-foreground"
+              }`}
+            >
+              {child.action}
+            </span>
+          </li>
+        ))}
+      </ul>
     </div>
+  );
+}
+
+function StuckActions({ item }: { item: ActionItem }) {
+  const queryClient = useQueryClient();
+  const generateSteps = useServerFn(generateStuckSteps);
+  const dropItem = useServerFn(deletePlanItem);
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<"first_step" | "breakdown" | "drop" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const runStepAction = async (mode: "first_step" | "breakdown") => {
+    setPending(mode);
+    setError(null);
+    try {
+      await generateSteps({ data: { itemId: item.id, mode } });
+      await queryClient.invalidateQueries({ queryKey: ["today-items"] });
+      setOpen(false);
+    } catch {
+      setError("That didn't work just now. Your item is still saved; please try again.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const handleDrop = async () => {
+    setPending("drop");
+    setError(null);
+    try {
+      await dropItem({ data: { itemId: item.id } });
+      await queryClient.invalidateQueries({ queryKey: ["today-items"] });
+      setOpen(false);
+    } catch {
+      setError("We couldn't drop this item just now. It is still saved; please try again.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (!nextOpen) setError(null);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="glow h-7 px-2.5 text-xs">
+          Stuck
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Let’s make this easier to start</DialogTitle>
+          <DialogDescription className="pt-1">{item.action}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="glow h-auto min-h-11 w-full justify-start whitespace-normal py-3 text-left"
+            disabled={pending !== null}
+            onClick={() => void runStepAction("first_step")}
+          >
+            {pending === "first_step" && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+            Do the first 2 minutes
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="glow h-auto min-h-11 w-full justify-start whitespace-normal py-3 text-left"
+            disabled={pending !== null}
+            onClick={() => void runStepAction("breakdown")}
+          >
+            {pending === "breakdown" && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+            Break it down
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            className="glow w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
+            disabled={pending !== null}
+            onClick={() => void handleDrop()}
+          >
+            {pending === "drop" && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+            Drop it
+          </Button>
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </DialogContent>
+    </Dialog>
   );
 }

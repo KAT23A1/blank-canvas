@@ -36,9 +36,19 @@ describe("Today focus selection", () => {
     const items = [
       { id: "later-high", priority: "high" as const, urgency: "upcoming" as const },
       { id: "today-low", priority: "low" as const, urgency: "today" as const },
-      { id: "overdue-high", priority: "high" as const, urgency: "overdue" as const },
+      { id: "overdue-medium", priority: "medium" as const, urgency: "overdue" as const },
+      { id: "today-high", priority: "high" as const, urgency: "today" as const },
     ];
 
-    expect(selectFocusItem(items, (item) => item.urgency)?.id).toBe("overdue-high");
+    expect(selectFocusItem(items, (item) => item.urgency)?.id).toBe("today-high");
+    expect(
+      selectFocusItem(
+        [
+          { id: "today-high", priority: "high" as const, urgency: "today" as const },
+          { id: "overdue-high", priority: "high" as const, urgency: "overdue" as const },
+        ],
+        (item) => item.urgency,
+      )?.id,
+    ).toBe("overdue-high");
   });
 });

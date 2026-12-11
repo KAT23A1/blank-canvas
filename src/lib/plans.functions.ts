@@ -253,7 +253,11 @@ export const togglePlanItem = createServerFn({ method: "POST" })
     if (itemError || !item) throw new Error("This item is no longer available.");
 
     const carryOver = resetCarryOverDays(new Date().toISOString().slice(0, 10));
-    const changes = { done: data.done, ...carryOver };
+    const changes = {
+      done: data.done,
+      carried_over_days: carryOver.carriedOverDays,
+      last_counted_on: carryOver.lastCountedOn,
+    };
     const { error } = await context.supabase
       .from("plan_items")
       .update(changes)
